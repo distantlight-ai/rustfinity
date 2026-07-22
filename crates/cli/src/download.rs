@@ -1,13 +1,14 @@
-use crate::{cargo_toml::update_dependency_if_exists, challenge::challenge_exists, constants::*};
+use crate::{cargo_toml::update_dependency_if_exists, cargo_toml::add_lib, cargo_toml::add_workspace_member, challenge::challenge_exists, constants::*};
 use dload::Downloader;
 use futures::future::join_all;
 use std::fs;
 
-const FILES: [&'static str; 4] = [
+const FILES: [&'static str; 5] = [
     "description.md",
     "Cargo.toml",
     "src/starter.rs",
     "tests/tests.rs",
+    "../Cargo.toml"
 ];
 
 pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
@@ -20,8 +21,8 @@ pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
         .iter()
         .map(|file| {
             let url = format!("{}/{}/{}", GITHUB_CHALLENGES_BASE_URL, challenge, file);
-            let challenge = challenge.to_string();
-            async move { download_file(&url, &challenge).await }
+            let challenge_var = challenge.to_string();
+            async move { download_file(&url, &challenge_var).await }
         })
         .collect();
 
@@ -32,24 +33,31 @@ pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
     // https://github.com/dcodesdev/rustfinity.com
     let file_path = format!("{}/Cargo.toml", challenge);
     let mut cargo_toml = fs::read_to_string(&file_path)?;
+    add_lib(&mut cargo_toml)?;
     update_dependency_if_exists(&mut cargo_toml)?;
-    fs::write(&file_path, &cargo_toml)?;
+    let _ = fs::write(&file_path, &cargo_toml);
+
+    let workspace_file_path = format!("./Cargo.toml");
 
     // Check all results are successful
     if results.iter().all(Result::is_ok) {
+        println!("Challenge Cargo.toml path is: {}", file_path);
+        println!("Workspace Cargo.toml path is: {}", workspace_file_path);
         println!("Challenge downloaded 🥳");
         println!();
-        println!();
-        println!("Run the following command to get started:");
-        println!("cd {}", challenge);
-        println!();
-        println!("To submit your challenge, run:");
-        println!("rustfinity submit");
-
-        Ok(())
+        println!("To submit your challenge, run:"); 
+        println!("rustfinity submit {}", challenge);
     } else {
-        Err(anyhow::anyhow!("One or more files failed to download"))
+        println!("One or more files failed to download");
     }
+
+    // After the download, update the workspace Cargo.toml
+    // (if exists), by adding the project to the member list   
+    let mut workspace_cargo_toml = fs::read_to_string(&workspace_file_path)?;
+    add_workspace_member(&mut workspace_cargo_toml, challenge)?;
+    let _ = fs::write(&workspace_file_path, &workspace_cargo_toml);
+
+    Ok(())
 }
 
 async fn download_file(url: &str, challenge: &str) -> anyhow::Result<Downloader> {
@@ -57,9 +65,9 @@ async fn download_file(url: &str, challenge: &str) -> anyhow::Result<Downloader>
     let is_test = url.contains("/tests/");
 
     let output_dir = if is_src {
-        format!("{}/src", challenge)
+        format!("{}/src", challenge).to_string()
     } else if is_test {
-        format!("{}/tests", challenge)
+        format!("{}/tests", challenge).to_string()
     } else {
         challenge.to_string()
     };
@@ -122,6 +130,7 @@ mod tests {
                     "Cargo.toml",
                     "src/lib.rs",
                     "tests/tests.rs",
+                    "../Cargo.toml" //workspace config
                 ];
 
                 for file in paths_to_exist.iter() {
@@ -132,6 +141,8 @@ mod tests {
                     let contents = fs::read_to_string(&path).unwrap();
                     assert!(!contents.contains("404: Not Found"));
                 }
+
+
             };
 
             let handles = CHALLENGES

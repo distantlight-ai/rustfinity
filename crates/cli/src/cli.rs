@@ -7,7 +7,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Commands::Get { command: get } => match get {
             Get::Challenge { challenge } => get_challenge(&challenge).await,
         },
-        Commands::Submit => submit_challenge().await,
+        Commands::Submit { project_name } => submit_challenge(project_name).await,
         Commands::Deploy => deploy::deploy().await,
         Commands::Init => init::init().await,
         Commands::Link { project_id } => link::link(&project_id).await,
@@ -29,7 +29,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
                     let masked = if config.api_key.len() > 7 {
                         format!("{}...", &config.api_key[..7])
                     } else {
-                        config.api_key.clone()
+                        format!("{}...", &config.api_key)
                     };
                     println!("Logged in with key: {}", masked);
 
@@ -84,7 +84,9 @@ enum Commands {
         command: Get,
     },
 
-    Submit,
+    Submit {
+        project_name: String, 
+    },
 
     /// Deploy the current project to Rustfinity Cloud
     Deploy,
