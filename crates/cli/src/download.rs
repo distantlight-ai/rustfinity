@@ -1,20 +1,42 @@
 use crate::{cargo_toml::update_dependency_if_exists, cargo_toml::add_lib, cargo_toml::add_workspace_member, challenge::challenge_exists, constants::*};
+use anyhow::bail;
 use dload::Downloader;
 use futures::future::join_all;
-use std::fs;
+use std::{fs, io::ErrorKind, path::Path, println};
 
-const FILES: [&'static str; 5] = [
+const FILES: [&'static str; 4] = [
     "description.md",
     "Cargo.toml",
     "src/starter.rs",
-    "tests/tests.rs",
-    "../Cargo.toml"
+    "tests/tests.rs"
 ];
 
 pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
     if !challenge_exists(challenge).await? {
         println!("Challenge does not exist 🥺\n\nPlease make sure you've written the challenge name correctly.");
         return Ok(());
+    }
+
+    // Before the download, update the workspace Cargo.toml
+    // (if exists), by adding the project to the member list   
+    let workspace_file_path = format!("./Cargo.toml");
+    let mut workspace_cargo_toml = match get_workspace_config(&workspace_file_path) {
+        Ok(value) => value,
+        Err(value) => return Err(value),
+    };
+
+    add_workspace_member(&mut workspace_cargo_toml, challenge)?;
+    let _ = fs::write(&workspace_file_path, &workspace_cargo_toml);
+
+    let project_path = Path::new(&challenge);
+    if project_path.exists() {
+        let is_empty = project_path.read_dir()?.next().is_none();
+        if !is_empty {
+            bail!(
+                "Directory '{}' exists, did not download.",
+                challenge
+            );
+        }
     }
 
     let futures: Vec<_> = FILES
@@ -37,8 +59,6 @@ pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
     update_dependency_if_exists(&mut cargo_toml)?;
     let _ = fs::write(&file_path, &cargo_toml);
 
-    let workspace_file_path = format!("./Cargo.toml");
-
     // Check all results are successful
     if results.iter().all(Result::is_ok) {
         println!("Challenge Cargo.toml path is: {}", file_path);
@@ -50,12 +70,6 @@ pub async fn get_challenge(challenge: &str) -> anyhow::Result<()> {
     } else {
         println!("One or more files failed to download");
     }
-
-    // After the download, update the workspace Cargo.toml
-    // (if exists), by adding the project to the member list   
-    let mut workspace_cargo_toml = fs::read_to_string(&workspace_file_path)?;
-    add_workspace_member(&mut workspace_cargo_toml, challenge)?;
-    let _ = fs::write(&workspace_file_path, &workspace_cargo_toml);
 
     Ok(())
 }
@@ -90,6 +104,27 @@ async fn download_file(url: &str, challenge: &str) -> anyhow::Result<Downloader>
         .download(url)
         .await
         .map_err(|e| anyhow::anyhow!("Failed to download file: {}", e))
+}
+
+fn get_workspace_config(workspace_file_path: &str) -> Result<String, anyhow::Error> {
+    let workspace_cargo_toml = match fs::read_to_string(workspace_file_path) {
+        Ok(contents) => contents,
+        Err(error) => { 
+            match error.kind() {
+                ErrorKind::NotFound => {
+                    println!("Workspace root '{}' could not be found.", workspace_file_path);     
+                }
+                ErrorKind::PermissionDenied => {
+                    println!("Permission denied reading '{}'.", workspace_file_path);
+                }
+                _ => {
+                    println!("While reading '{}', an unexpected error occurred: {}", workspace_file_path, error);
+                }    
+            } 
+            return Err(anyhow::Error::new(error)); 
+        }   
+    };
+    Ok(workspace_cargo_toml)
 }
 
 #[cfg(test)]

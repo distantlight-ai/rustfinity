@@ -62,31 +62,31 @@ pub fn add_workspace_member(workspace_cargo_toml: &mut String, challenge: &str) 
 
     let cargo_toml_content = workspace_cargo_toml
         .lines()
-        .map(|line| {
+        .map_while(|line| {
             if line.contains("[workspace]") {
                 is_workspace = true;
             }
 
             if line.contains(&challenge) {
                 member_preexists = true;
-                line.to_string()
+                //Some(line.to_string())
+                println!("challenge already listed as workspace member.");
+                None
             } else if line.ends_with("\"") && !line.contains("=") {
-                format!("{},", line.to_string()).to_string()
+                Some(format!("{},", line.to_string()).to_string())
             }
             else if line.starts_with("]") && !member_preexists {
-                format!("\t\"{}\"\n]", challenge).to_string()
+                Some(format!("\t\"{}\"\n]", challenge).to_string())
             } else {
-                line.to_string()
+                Some(line.to_string())
             }
         })
         .collect::<Vec<String>>()
         .join("\n");
 
-    if is_workspace {
+    if !member_preexists && is_workspace {
         *workspace_cargo_toml = cargo_toml_content;
-    } else {
-        println!("No edits to workspace config made.")
-    } 
+    }
 
     Ok(())
 }

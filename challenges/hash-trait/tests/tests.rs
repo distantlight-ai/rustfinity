@@ -689,8 +689,9 @@ fn integration_equal_implies_same_hash() {
 #[test]
 fn integration_complex_grouping() {
     #[derive(Clone)]
+    #[allow(dead_code)]
     struct Item {
-        category: String,
+        category: String,  
         value: i32,
     }
 
